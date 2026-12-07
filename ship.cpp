@@ -1,7 +1,9 @@
 #include "ship.h"
-#include <iostream>
+#include "exceptions.h"
 #include <cstring>
+#include <iostream>
 using namespace std;
+
 int Ship::nextID = 1;
 // Empty (invalid) ship: ID 0, no cargo array
 Ship::Ship()
@@ -16,57 +18,56 @@ Ship::Ship()
   status[0] = '\0';
 }
 
-// Starts empty (invalid). Only if all four values are fine does it become a real ship.
+// Starts empty (invalid). Only if all four values are fine does it become a
+// real ship.
 Ship::Ship(double len, double dep, int dest, int cap)
 {
-  shipID = 0;
-  length = 0;
-  depth = 0;
-  destination = 0;
-  cargo = NULL;
+
+  if (len < 20 || len > 400)
+  {
+    throw InvalidValueException("Ship length must be 20 to 400 m");
+  }
+  if (dep < 2 || dep > 25)
+  {
+    throw InvalidValueException("Ship depth must be 2 to 25 m");
+  }
+  if (dest < 1 || dest > 15)
+  {
+    throw InvalidValueException("Ship destination must be 1 to 15");
+  }
+  if (cap < 1 || cap > 15)
+  {
+    throw InvalidValueException("Ship capacity must be 1 to 15 containers");
+  }
+  length = len;
+  depth = dep;
+  destination = dest;
+  capacity = cap;
   count = 0;
-  capacity = 0;
-  status[0] = '\0';
-
-  bool lengthOk = false;
-  if (len >= 20 && len <= 400)
+  cargo = new Container *[capacity];
+  for (int i = 0; i < capacity; i++)
   {
-    lengthOk = true;
+    cargo[i] = NULL;
   }
+  strncpy(status, "Waiting", 19);
+  status[19] = '\0';
+  shipID = nextID;
+  nextID++;
+}
 
-  bool depthOk = false;
-  if (dep >= 2 && dep <= 25)
+void Ship::freeCargo()
+{
+  if (cargo != NULL)
   {
-    depthOk = true;
-  }
-
-  bool destinationOk = false;
-  if (dest >= 1 && dest <= 15)
-  {
-    destinationOk = true;
-  }
-
-  bool capacityOk = false;
-  if (cap >= 1 && cap <= 15)
-  {
-    capacityOk = true;
-  }
-
-  if (lengthOk && depthOk && destinationOk && capacityOk)
-  {
-    length = len;
-    depth = dep;
-    destination = dest;
-    capacity = cap;
-    cargo = new Container *[capacity]; // made once, exactly the right size
-    for (int i = 0; i < capacity; i++)
+    for (int i = 0; i < count; i++)
     {
+      delete cargo[i];
       cargo[i] = NULL;
     }
-    strcpy(status, "Waiting");
-    shipID = nextID; // only valid ships get an ID
-    nextID++;
+    delete[] cargo;
+    cargo = NULL;
   }
+  count = 0;
 }
 void Ship::copyFrom(const Ship &other)
 {
@@ -74,21 +75,43 @@ void Ship::copyFrom(const Ship &other)
   length = other.length;
   depth = other.depth;
   destination = other.destination;
-  count = other.count;
   capacity = other.capacity;
-  strcpy(status, other.status);
-  cargo = new Container *[capacity]; // its own array, not shared
-  for (int i = 0; i < capacity; i++)
+  count = 0;
+  strncpy(status, other.status, 19);
+  status[19] = '\0';
+  if (capacity > 0)
   {
-    cargo[i] = NULL;
+    cargo = new Container *[capacity];
+    for (int i = 0; i < capacity; i++)
+    {
+      cargo[i] = NULL;
+    }
+
+    try
+    {
+      for (int i = 0; i < other.count; i++)
+      {
+        cargo[i] = other.cargo[i]->clone();
+        count++;
+      }
+    }
+    catch (...)
+    {
+      freeCargo();
+      throw;
+    }
   }
-  for (int i = 0; i < count; i++)
+  else
   {
-    cargo[i] = other.cargo[i]->clone(); // clone() keeps the real derived type
+    cargo = NULL;
   }
 }
+
 Ship::Ship(const Ship &other)
 {
+  cargo = NULL;
+  count = 0;
+  capacity = 0;
   copyFrom(other);
 }
 Ship &Ship::operator=(const Ship &other)
@@ -97,30 +120,29 @@ Ship &Ship::operator=(const Ship &other)
   {
     return *this; // ship = ship; nothing to do
   }
-  for (int i = 0; i < count; i++)
-  {
-    delete cargo[i];
-  }
-  delete[] cargo; // free the old array first
+  freeCargo();
   copyFrom(other);
   return *this;
 }
 
+Ship::~Ship() { freeCargo(); }
+
 Ship &Ship::operator+=(const Container &c)
 {
-  if (!isValid() || isFull())
+  if (cargo == NULL || isFull())
   {
-    return *this;
+    throw CapacityException("Ship is full; cannot add container");
   }
-  if (!c.isValid() || c.getDestination() != destination)
+  if (c.getDestination() != destination)
   {
-    return *this;
+    throw CapacityException("Container destination does not match ship");
   }
+
   cargo[count] = c.clone();
   count++;
   return *this;
 }
-bool Ship::isValid()
+bool Ship::isValid() const
 {
   if (shipID != 0)
   {
@@ -128,7 +150,7 @@ bool Ship::isValid()
   }
   return false;
 }
-bool Ship::isFull()
+bool Ship::isFull() const
 {
   if (count == capacity)
   {
@@ -136,9 +158,10 @@ bool Ship::isFull()
   }
   return false;
 }
-void Ship::displayDetails()
+void Ship::displayDetails() const
 {
-  cout << "Ship " << shipID << " (" << Container::getPlaceName(destination) << ") -- ";
+  cout << "Ship " << shipID << " (" << Container::getPlaceName(destination)
+       << ") -- ";
   cout << length << " m -- ";
   cout << "needs " << depth << " m depth -- ";
   cout << count << " of " << capacity << " containers -- ";
@@ -150,47 +173,23 @@ void Ship::displayDetails()
     cargo[i]->displayDetails();
   }
 }
-int Ship::getShipID()
-{
-  return shipID;
-}
-double Ship::getLength()
-{
-  return length;
-}
-double Ship::getDepth()
-{
-  return depth;
-}
-int Ship::getDestination()
-{
-  return destination;
-}
-int Ship::getCount()
-{
-  return count;
-}
-int Ship::getCapacity()
-{
-  return capacity;
-}
-const char *Ship::getStatus()
-{
-  return status;
-}
+int Ship::getShipID() const { return shipID; }
+double Ship::getLength() const { return length; }
+double Ship::getDepth() const { return depth; }
+int Ship::getDestination() const { return destination; }
+int Ship::getCount() const { return count; }
+int Ship::getCapacity() const { return capacity; }
+const char *Ship::getStatus() const { return status; }
 void Ship::setStatus(const char s[])
 {
-  strcpy(status, s);
+  strncpy(status, s, 19);
+  status[19] = '\0';
 }
 Container &Ship::getContainer(int index)
 {
-  return *cargo[index];
-}
-Ship::~Ship()
-{
-  for (int i = 0; i < count; i++)
+  if (index < 0 || index >= count)
   {
-    delete cargo[i];
+    throw NotFoundException("Container index out of range");
   }
-  delete[] cargo;
+  return *cargo[index];
 }
