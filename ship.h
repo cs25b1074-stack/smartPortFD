@@ -8,7 +8,7 @@ private:
   double length;    // metres, 20 to 400
   double depth;     // metres needed, 2 to 25
   int destination;  // 1 to 15, same list as containers
-  Container *cargo; // dynamic array, size = capacity
+  Container **cargo; // dynamic array of owned pointers, size = capacity
   int count;        // containers on board
   int capacity;     // max containers, 1 to 15, fixed
   char status[20];  // "Waiting", "Docked", "Departed" or "No berth fits"
@@ -20,7 +20,7 @@ public:
   Ship(const Ship &other);                         // copy constructor
   Ship &operator=(const Ship &other);              // assignment
   ~Ship();                                         // frees the cargo array
-  Ship &operator+=(Container c);                   // add a container if there is room
+  Ship &operator+=(const Container &c);            // add a clone of a container if there is room
   bool isValid();
   bool isFull();
   void displayDetails();

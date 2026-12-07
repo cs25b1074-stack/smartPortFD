@@ -110,7 +110,9 @@ void addContainers(Port &port)
     }
     else
     {
-      ship += Container(w, t, d);
+      Container *c = Container::create(t, w, d); // Container is abstract now
+      ship += *c;
+      delete c;
       cout << "Added to Ship " << ship.getShipID() << " (" << port.totalContainers() << " of 15)\n";
     }
   }

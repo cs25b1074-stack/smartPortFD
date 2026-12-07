@@ -58,7 +58,11 @@ Ship::Ship(double len, double dep, int dest, int cap)
     depth = dep;
     destination = dest;
     capacity = cap;
-    cargo = new Container[capacity]; // made once, exactly the right size
+    cargo = new Container *[capacity]; // made once, exactly the right size
+    for (int i = 0; i < capacity; i++)
+    {
+      cargo[i] = NULL;
+    }
     strcpy(status, "Waiting");
     shipID = nextID; // only valid ships get an ID
     nextID++;
@@ -73,10 +77,14 @@ void Ship::copyFrom(const Ship &other)
   count = other.count;
   capacity = other.capacity;
   strcpy(status, other.status);
-  cargo = new Container[capacity]; // its own array, not shared
+  cargo = new Container *[capacity]; // its own array, not shared
+  for (int i = 0; i < capacity; i++)
+  {
+    cargo[i] = NULL;
+  }
   for (int i = 0; i < count; i++)
   {
-    cargo[i] = other.cargo[i];
+    cargo[i] = other.cargo[i]->clone(); // clone() keeps the real derived type
   }
 }
 Ship::Ship(const Ship &other)
@@ -89,12 +97,16 @@ Ship &Ship::operator=(const Ship &other)
   {
     return *this; // ship = ship; nothing to do
   }
+  for (int i = 0; i < count; i++)
+  {
+    delete cargo[i];
+  }
   delete[] cargo; // free the old array first
   copyFrom(other);
   return *this;
 }
 
-Ship &Ship::operator+=(Container c)
+Ship &Ship::operator+=(const Container &c)
 {
   if (!isValid() || isFull())
   {
@@ -104,7 +116,7 @@ Ship &Ship::operator+=(Container c)
   {
     return *this;
   }
-  cargo[count] = c;
+  cargo[count] = c.clone();
   count++;
   return *this;
 }
@@ -135,7 +147,7 @@ void Ship::displayDetails()
   for (int i = 0; i < count; i++)
   {
     cout << "    ";
-    cargo[i].displayDetails();
+    cargo[i]->displayDetails();
   }
 }
 int Ship::getShipID()
@@ -172,9 +184,13 @@ void Ship::setStatus(const char s[])
 }
 Container &Ship::getContainer(int index)
 {
-  return cargo[index];
+  return *cargo[index];
 }
 Ship::~Ship()
 {
+  for (int i = 0; i < count; i++)
+  {
+    delete cargo[i];
+  }
   delete[] cargo;
 }
