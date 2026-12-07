@@ -13,9 +13,11 @@ Berth::Berth()
   dockedShipID = 0;
 }
 
-// Starts empty (invalid). Only if the length, depth and crane are all fine does it become a real berth.
-// Everything is validated BEFORE the new, so a throwing constructor never leaks a crane.
-Berth::Berth(double len, double dep, double lift)
+// Starts empty (invalid). Only if the length, depth, crane and crane type are all fine
+// does it become a real berth. Everything is validated BEFORE the new, so a throwing
+// constructor never leaks a crane and never wastes a berthID.
+// craneType: 1 = GantryCrane, 2 = MobileCrane
+Berth::Berth(double len, double dep, double lift, int craneType)
 {
   berthID = 0;
   length = 0;
@@ -35,16 +37,27 @@ Berth::Berth(double len, double dep, double lift)
   {
     throw InvalidValueException("Crane max lift must be 1 to 100 t");
   }
+  if (craneType != 1 && craneType != 2)
+  {
+    throw InvalidValueException("Crane type must be 1 (Gantry) or 2 (Mobile)");
+  }
 
+  if (craneType == 1)
+  {
+    crane = new GantryCrane(lift); // COMPOSITION: the berth makes its own crane
+  }
+  else
+  {
+    crane = new MobileCrane(lift);
+  }
   length = len;
   depth = dep;
-  crane = new GantryCrane(lift); // COMPOSITION: the berth makes its own crane
-  berthID = nextID;              // only valid berths get an ID
+  berthID = nextID; // only valid berths get an ID
   nextID++;
 }
 
 // Deep copy: the copy gets its own crane of the same real type.
-Berth::Berth(const Berth &other)
+void Berth::copyFrom(const Berth &other)
 {
   berthID = other.berthID;
   length = other.length;
@@ -57,22 +70,32 @@ Berth::Berth(const Berth &other)
   }
 }
 
+Berth::Berth(const Berth &other)
+{
+  copyFrom(other);
+}
+
+// Exception-safe: the new crane is cloned BEFORE the old one is deleted, so a failed
+// clone leaves this berth exactly as it was.
 Berth &Berth::operator=(const Berth &other)
 {
   if (this == &other)
   {
     return *this; // berth = berth; nothing to do
   }
-  delete crane; // free the old crane first
+
+  Crane *newCrane = NULL;
+  if (other.crane != NULL)
+  {
+    newCrane = other.crane->clone(); // may throw; nothing is changed yet
+  }
+
   berthID = other.berthID;
   length = other.length;
   depth = other.depth;
   dockedShipID = other.dockedShipID;
-  crane = NULL;
-  if (other.crane != NULL)
-  {
-    crane = other.crane->clone();
-  }
+  delete crane; // free the old crane only after the clone succeeded
+  crane = newCrane;
   return *this;
 }
 
@@ -123,7 +146,14 @@ void Berth::displayDetails()
   cout << "Berth " << berthID << " -- ";
   cout << length << " m long -- ";
   cout << depth << " m deep -- ";
-  cout << "Crane max " << crane->getMaxLift() << " t -- ";
+  if (crane == NULL)
+  {
+    cout << "no crane -- "; // empty berth: nothing to describe, and nothing to crash on
+  }
+  else
+  {
+    cout << crane->getTypeName() << " crane max " << crane->getMaxLift() << " t -- ";
+  }
 
   if (isFree())
   {
@@ -144,5 +174,9 @@ int Berth::getDockedShipID()
 }
 Crane &Berth::getCrane()
 {
+  if (crane == NULL)
+  {
+    throw NotFoundException("Berth has no crane");
+  }
   return *crane;
 }
