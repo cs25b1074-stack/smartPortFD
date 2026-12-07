@@ -14,7 +14,7 @@ is to show core OOP concepts working together in one program.
 
 | Name | Roll number | Main area |
 |---|---|---|
-| S Tanish | CS25B1009 | `Port`, `DynArray` template, `main.cpp` menu and binding demo |
+| S Tanish | CS25B1009 | `Port`, `main.cpp` |
 | S Ritu Krithik | CS25B1033 | `Crane` hierarchy and `Berth` |
 | Dharmik Sankabalan Balamurugan | CS25B1055 | `Container` hierarchy |
 | Mithunn Balaji Sivakumar | CS25B1074 | `Ship` |
