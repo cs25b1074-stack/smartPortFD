@@ -69,7 +69,9 @@ void setupPort(Port &port)
     double len = readValue("  Length (m, 20-500): ", 20.0, 500.0);
     double dep = readValue("  Water depth (m, 2-30): ", 2.0, 30.0);
     double lift = readValue("  Crane max lift (t, 1-100): ", 1.0, 100.0);
-    port.setBerth(i, Berth(len, dep, lift));
+    cout << "  Crane type: 1) Gantry  2) Mobile\n";
+    int craneType = readValue("  Choose crane type: ", 1, 2);
+    port.setBerth(i, Berth(len, dep, lift, craneType));
     cout << "  Berth " << i + 1 << " created with its crane.\n";
   }
   cout << "\nPort is ready: " << n << " berths, " << n << " cranes.\n";
