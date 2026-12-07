@@ -1,31 +1,40 @@
 #include <iostream>
 #include "port.h"
+#include "exceptions.h"
 using namespace std;
 
 // Input helpers: all keyboard input lives in main.cpp.
-// readValue is OVERLOADED: one version for int, one for double.
-int readValue(const char prompt[], int min, int max)
+// If the user types something that is not a number, cin goes into a "fail"
+// state. We clear it and throw away the rest of the line, then ask again.
+// If cin hit end-of-file (Ctrl+D / Ctrl+Z) there is nothing left to read,
+// so we throw InputException and let main() end the program cleanly.
+void recoverInput()
 {
-  int v;
-  cout << prompt;
-  cin >> v;
-  while (v < min || v > max)
+  if (cin.eof())
   {
-    cout << "  Enter a number from " << min << " to " << max << ": ";
-    cin >> v;
+    throw InputException("No more input (end of file)");
   }
-  return v;
+  cin.clear();            // leave the fail state
+  cin.ignore(1000, '\n'); // drop the bad characters
 }
 
-double readValue(const char prompt[], double min, double max)
+// FUNCTION TEMPLATE: one readValue for every number type.
+// readValue("Choose: ", 1, 5)         -> the compiler makes an int version
+// readValue("Length: ", 20.0, 500.0)  -> the compiler makes a double version
+// Both versions are generated at compile time (static binding).
+// readValue("x", 1, 5.0) would NOT compile: T cannot be int and double at once.
+template <class T>
+T readValue(const char prompt[], T min, T max)
 {
-  double v;
+  T v;
   cout << prompt;
-  cin >> v;
-  while (v < min || v > max)
+  while (!(cin >> v) || v < min || v > max)
   {
+    if (cin.fail())
+    {
+      recoverInput();
+    }
     cout << "  Enter a number from " << min << " to " << max << ": ";
-    cin >> v;
   }
   return v;
 }
@@ -34,11 +43,13 @@ bool readYesNo(const char prompt[])
 {
   char c;
   cout << prompt;
-  cin >> c;
-  while (c != 'y' && c != 'n')
+  while (!(cin >> c) || (c != 'y' && c != 'n'))
   {
+    if (cin.fail())
+    {
+      recoverInput();
+    }
     cout << "  Type y or n: ";
-    cin >> c;
   }
   return c == 'y';
 }
@@ -65,14 +76,26 @@ void setupPort(Port &port)
   port.setupBerths(n);
   for (int i = 0; i < n; i++)
   {
-    cout << "\nBerth " << i + 1 << endl;
-    double len = readValue("  Length (m, 20-500): ", 20.0, 500.0);
-    double dep = readValue("  Water depth (m, 2-30): ", 2.0, 30.0);
-    double lift = readValue("  Crane max lift (t, 1-100): ", 1.0, 100.0);
-    cout << "  Crane type: 1) Gantry  2) Mobile\n";
-    int craneType = readValue("  Choose crane type: ", 1, 2);
-    port.setBerth(i, Berth(len, dep, lift, craneType));
-    cout << "  Berth " << i + 1 << " created with its crane.\n";
+    bool created = false;
+    while (!created) // re-ask this berth until its values are accepted
+    {
+      cout << "\nBerth " << i + 1 << endl;
+      double len = readValue("  Length (m, 20-500): ", 20.0, 500.0);
+      double dep = readValue("  Water depth (m, 2-30): ", 2.0, 30.0);
+      double lift = readValue("  Crane max lift (t, 1-100): ", 1.0, 100.0);
+      cout << "  Crane type: 1) Gantry  2) Mobile\n";
+      int craneType = readValue("  Choose crane type: ", 1, 2);
+      try
+      {
+        port.setBerth(i, Berth(len, dep, lift, craneType)); // Berth checks every value
+        created = true;
+        cout << "  Berth " << i + 1 << " created with its crane.\n";
+      }
+      catch (const InvalidValueException &e) // caught by reference: no slicing
+      {
+        cout << "  Berth not created: " << e.what() << ". Please try again.\n";
+      }
+    }
   }
   cout << "\nPort is ready: " << n << " berths, " << n << " cranes.\n";
 }
@@ -94,28 +117,50 @@ void addContainers(Port &port)
     for (int i = 1; i <= 15; i++)
       cout << "  " << i << ") " << Container::getPlaceName(i) << endl;
     int d = readValue("Choose destination: ", 1, 15);
-    int s = port.findShip(d);
-    if (s == -1)
-    { // first container for this place
-      cout << "New ship needed for " << Container::getPlaceName(d) << ".\n";
-      double len = readValue("  Ship length (m, 20-400): ", 20.0, 400.0);
-      double dep = readValue("  Depth needed (m, 2-25): ", 2.0, 25.0);
-      int cap = readValue("  Max containers (1-15): ", 1, 15);
-      port.addShip(Ship(len, dep, d, cap));
-      s = port.getShipCount() - 1;
-      cout << "  Ship " << port.getShip(s).getShipID() << " created.\n";
-    }
-    Ship &ship = port.getShip(s);
-    if (ship.isFull())
+    Container *c = NULL;
+    try
     {
-      cout << "Ship " << ship.getShipID() << " is full. Container not added.\n";
-    }
-    else
-    {
-      Container *c = Container::create(t, w, d); // Container is abstract now
-      ship += *c;
+      int s = port.findShip(d);
+      if (s == -1)
+      { // first container for this place
+        cout << "New ship needed for " << Container::getPlaceName(d) << ".\n";
+        double len = readValue("  Ship length (m, 20-400): ", 20.0, 400.0);
+        double dep = readValue("  Depth needed (m, 2-25): ", 2.0, 25.0);
+        int cap = readValue("  Max containers (1-15): ", 1, 15);
+        port.addShip(Ship(len, dep, d, cap));
+        s = port.getShipCount() - 1;
+        cout << "  Ship " << port.getShip(s).getShipID() << " created.\n";
+      }
+      Ship &ship = port.getShip(s);
+      if (ship.isFull())
+      {
+        throw CapacityException("Ship is full");
+      }
+      c = Container::create(t, w, d); // Container is abstract: the factory picks the class
+      ship += *c;                     // the ship stores its own clone()
       delete c;
+      c = NULL;
       cout << "Added to Ship " << ship.getShipID() << " (" << port.totalContainers() << " of 15)\n";
+    }
+    catch (const InputException &)
+    {
+      delete c;
+      throw; // not ours to handle: main() ends the program
+    }
+    catch (const CapacityException &e)
+    {
+      delete c;
+      cout << "Container not added: " << e.what() << ".\n";
+    }
+    catch (const InvalidValueException &e)
+    {
+      delete c;
+      cout << "Container not added: " << e.what() << ".\n";
+    }
+    catch (const PortException &e)
+    {
+      delete c;
+      cout << "Container not added: " << e.what() << ".\n";
     }
   }
   if (port.totalContainers() == 15)
@@ -144,6 +189,32 @@ void runSimulation(Port &port)
   port.displayStatus();
 }
 
+// Menu option 6: STATIC vs DYNAMIC binding, side by side.
+// showLabel() is NOT virtual, displayDetails() IS virtual.
+void bindingDemo()
+{
+  cout << "\n--- STATIC vs DYNAMIC BINDING ---\n";
+  cout << "(This demo container gets its own ID, so it uses up one container number.)\n";
+  HazardousContainer h(10, 1);
+  Container *p = &h; // base-class pointer to a derived object
+
+  cout << "\n1) p->showLabel()       [non-virtual, through Container*]\n   ";
+  p->showLabel(); // STATIC: the pointer type decides -> Container::showLabel
+  cout << "   The compiler chose Container::showLabel from the pointer type.\n";
+
+  cout << "\n2) p->displayDetails()  [virtual, through Container*]\n   ";
+  p->displayDetails(); // DYNAMIC: the object type decides -> Hazardous version
+  cout << "   At run time the Hazardous version ran: it adds the handling note.\n";
+
+  cout << "\n3) h.showLabel()        [non-virtual, on the object itself]\n   ";
+  h.showLabel(); // STATIC: the object type is known at compile time -> Hazardous one
+  cout << "   The compiler knows h is a HazardousContainer, so its own version ran.\n";
+
+  cout << "\n4) p->requiredLift()    [virtual] = " << p->requiredLift()
+       << " t (10 t x 1.5 safety factor)\n";
+  cout << "   This is exactly the call Port::step() makes for every container.\n";
+}
+
 int main()
 {
   Port port;
@@ -151,16 +222,47 @@ int main()
   int choice = 0;
   while (choice != 5)
   {
-    cout << "\nMAIN MENU\n  1) Set up the port\n  2) Add containers\n  3) View port status\n";
-    choice = readValue("  4) Run simulation\n  5) Exit\nChoose: ", 1, 5);
-    if (choice == 1)
-      setupPort(port);
-    if (choice == 2)
-      addContainers(port);
-    if (choice == 3)
-      port.displayStatus();
-    if (choice == 4)
-      runSimulation(port);
+    try
+    {
+      cout << "\nMAIN MENU\n  1) Set up the port\n  2) Add containers\n  3) View port status\n";
+      choice = readValue("  4) Run simulation\n  5) Exit\n  6) OOP demo: static vs dynamic binding\nChoose: ", 1, 6);
+      if (choice == 1)
+        setupPort(port);
+      if (choice == 2)
+        addContainers(port);
+      if (choice == 3)
+        port.displayStatus();
+      if (choice == 4)
+        runSimulation(port);
+      if (choice == 6)
+        bindingDemo();
+    }
+    // Derived exceptions first, the base class last, all caught by const reference.
+    catch (const InputException &e)
+    {
+      cout << "\n" << e.what() << ". Closing the simulator.\n";
+      choice = 5; // leave the menu cleanly
+    }
+    catch (const InvalidValueException &e)
+    {
+      cout << "\nInvalid value: " << e.what() << endl;
+    }
+    catch (const CapacityException &e)
+    {
+      cout << "\nNo room: " << e.what() << endl;
+    }
+    catch (const NotFoundException &e)
+    {
+      cout << "\nNot found: " << e.what() << endl;
+    }
+    catch (const PortException &e)
+    {
+      cout << "\nPort error: " << e.what() << endl;
+    }
+    catch (const std::exception &e) // anything else, e.g. std::bad_alloc
+    {
+      cout << "\nUnexpected error: " << e.what() << endl;
+    }
   }
   cout << "\nThank you for using the Smart Port Simulator. Goodbye!\n";
   return 0;
